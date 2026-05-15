@@ -60,6 +60,164 @@
   // AI分析得到的选择器缓存
   let aiDetectedSelectors = null;
 
+  // 从URL中提取参数
+  function extractUrlParam(paramName) {
+    const match = window.location.href.match(new RegExp(`${paramName}=([^&]+)`));
+    return match ? match[1] : null;
+  }
+
+  // 根据模板配置构建API URL
+  function buildApiUrl(template) {
+    const api = template.api;
+    if (!api || !api.endpoint) return null;
+
+    let url = api.endpoint;
+    const params = api.params || {};
+
+    // 替换URL参数
+    for (const [key, value] of Object.entries(params)) {
+      let paramValue = value;
+
+      // 处理特殊占位符
+      if (value === '{url.answerId}') {
+        paramValue = extractUrlParam('answerId');
+      } else if (value === '{timestamp}') {
+        paramValue = Date.now();
+      } else if (value.startsWith('{url.')) {
+        const urlParam = value.match(/^\{url\.(\w+)\}$/);
+        if (urlParam) {
+          paramValue = extractUrlParam(urlParam[1]);
+        }
+      }
+
+      if (paramValue) {
+        const connector = url.includes('?') ? '&' : '?';
+        url += `${connector}${key}=${encodeURIComponent(paramValue)}`;
+      }
+    }
+
+    return url;
+  }
+
+  // 处理通用API返回的考试数据
+  function handleExamApiData(data, template) {
+    questions = [];
+    answeredCount = 0;
+
+    const api = template.api;
+    const mapping = api.responseMapping || {};
+
+    // 根据配置获取数据路径
+    let examItems = data;
+    if (mapping.dataPath) {
+      const paths = mapping.dataPath.split('.');
+      for (const p of paths) {
+        examItems = examItems?.[p];
+      }
+    }
+
+    if (!examItems || !Array.isArray(examItems)) {
+      console.error('[AI答题助手] API数据格式错误: 无法找到题目列表', data);
+      return;
+    }
+
+    examItems.forEach((item, index) => {
+      const question = {
+        index: index,
+        type: getQuestionType(item[mapping.questionTypeField] || item.type, api.questionTypeMapping),
+        text: item[mapping.questionContentField] || item.title || item.questionContent || '',
+        options: [],
+        inputs: [],
+        answered: false,
+        pageIndex: index + 1,
+        questionId: item[mapping.questionIdField] || item.id,
+        itemId: item.id,
+        rawData: item  // 保留原始数据供后续使用
+      };
+
+      // 获取选项内容
+      let optionsData = null;
+      if (mapping.optionsPath) {
+        const optPaths = mapping.optionsPath.split('.');
+        optionsData = item;
+        for (const p of optPaths) {
+          optionsData = optionsData?.[p];
+        }
+      }
+
+      // 处理单选题选项
+      if (optionsData && Array.isArray(optionsData)) {
+        const labels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+        question.options = optionsData.map((opt, optIndex) => ({
+          label: labels[optIndex] || String(optIndex + 1),
+          text: opt[mapping.optionsContentField] || opt.text || opt.content || '',
+          value: optIndex,
+          selector: generateOptionSelector(template, question, optIndex)
+        }));
+      }
+
+      // 处理多选题选项
+      if (mapping.multipleOptionsPath) {
+        const multiPaths = mapping.multipleOptionsPath.split('.');
+        let multiOptions = item;
+        for (const p of multiPaths) {
+          multiOptions = multiOptions?.[p];
+        }
+        if (multiOptions && Array.isArray(multiOptions)) {
+          question.type = 'multiple';
+          const labels = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+          question.options = multiOptions.map((opt, optIndex) => ({
+            label: labels[optIndex] || String(optIndex + 1),
+            text: opt[mapping.optionsContentField] || opt.text || opt.content || '',
+            value: optIndex,
+            selector: generateOptionSelector(template, question, optIndex)
+          }));
+        }
+      }
+
+      // 处理填空题
+      if (question.type === 'fill') {
+        question.inputs = [{
+          selector: generateInputSelector(template, question, index)
+        }];
+      }
+
+      questions.push(question);
+      console.log(`[AI答题助手] 第${index + 1}题:`, question.text.substring(0, 50));
+    });
+
+    updateStats();
+    console.log(`[AI答题助手] 共解析 ${questions.length} 道题目`);
+  }
+
+  // 根据模板配置获取题目类型
+  function getQuestionType(type, typeMapping) {
+    if (typeMapping && typeMapping[String(type)]) {
+      return typeMapping[String(type)];
+    }
+    // 默认映射
+    const defaultMap = {
+      1: 'single',
+      2: 'multiple',
+      3: 'single',
+      4: 'multiple',
+      5: 'fill',
+      6: 'fill'
+    };
+    return defaultMap[String(type)] || 'single';
+  }
+
+  // 生成选项选择器
+  function generateOptionSelector(template, question, optIndex) {
+    // 轻速云使用DOM中的el-radio__original input，按顺序匹配
+    return `input.el-radio__original[value="${optIndex}"]`;
+  }
+
+  // 生成填空题输入框选择器
+  function generateInputSelector(template, question, index) {
+    return `textarea[data-question-index="${question.questionId}"], input[data-question-id="${question.questionId}"]`;
+  }
+
   // Message listener
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     switch (message.action) {
@@ -101,10 +259,51 @@
     if (template) {
       sendLog("info", `已匹配到站点模板: ${template.siteName}`);
 
+      // 检查是否支持API直接获取题目
+      if (template.api && template.api.useApi) {
+        sendLog("info", "使用API获取题目数据...");
+        try {
+          const apiUrl = buildApiUrl(template);
+          if (!apiUrl) {
+            throw new Error('无法构建API URL');
+          }
+
+          // 通过background script获取API数据
+          const apiData = await new Promise((resolve, reject) => {
+            chrome.runtime.sendMessage({
+              action: 'callExamApi',
+              url: apiUrl,
+              options: {
+                method: template.api.method || 'GET'
+              }
+            }, response => {
+              if (chrome.runtime.lastError) {
+                reject(new Error(chrome.runtime.lastError.message));
+                return;
+              }
+              if (response.success) {
+                resolve(response.data);
+              } else {
+                reject(new Error(response.error));
+              }
+            });
+          });
+
+          if (apiData) {
+            handleExamApiData(apiData, template);
+            sendLog("success", `使用API扫描成功，发现 ${questions.length} 道题目`);
+            sendResponse({ success: true, count: questions.length, message: "" });
+            return;
+          }
+        } catch (error) {
+          sendLog("warning", `API获取失败: ${error.message}，回退到模板扫描...`);
+        }
+      }
+
       try {
         // 使用模板扫描
         const scanner = new window.EnhancedScanner();
-        const result = scanner.scanWithTemplate(template);
+        const result = await scanner.scanWithTemplate(template);
 
         if (result.success && result.count > 0) {
           // 模板扫描成功

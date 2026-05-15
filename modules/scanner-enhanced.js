@@ -19,9 +19,15 @@
 
       this.questions = [];
       const selectors = template.selectors;
+      const features = template.features || {};
 
       try {
-        // 获取所有题目容器
+        // 检查是否是分页式模板
+        if (features.pagination) {
+          return this._scanPaginated(template);
+        }
+
+        // 非分页模板：获取所有题目容器
         const questionElements = document.querySelectorAll(
           selectors.questionContainer
         );
@@ -305,6 +311,132 @@
         .replace(/[\r\n]+/g, " ")
         .trim()
         .substring(0, 1000);
+    }
+
+    /**
+     * 分页扫描 - 用于一次只显示一题的平台
+     * @private
+     */
+    async _scanPaginated(template) {
+      console.log("[EnhancedScanner] 开始分页扫描...");
+      const selectors = template.selectors;
+      const navigation = selectors.navigation || {};
+      const progress = selectors.progress || {};
+
+      // 获取总题数
+      let totalQuestions = 0;
+      const progressText = document.querySelector(progress.container || '.datika-progress');
+      if (progressText) {
+        const match = progressText.textContent.match(progress.pattern || /(\d+)\/(\d+)/);
+        if (match) {
+          totalQuestions = parseInt(match[2]);
+        }
+      }
+
+      if (totalQuestions === 0) {
+        // 尝试通过答题卡获取总题数
+        const answerItems = document.querySelectorAll(navigation.answerCardItem || '.question-card');
+        if (answerItems.length > 0) {
+          totalQuestions = answerItems.length;
+        }
+      }
+
+      if (totalQuestions === 0) {
+        console.warn("[EnhancedScanner] 无法获取总题数");
+        return { success: false, questions: [], count: 0 };
+      }
+
+      console.log(`[EnhancedScanner] 检测到 ${totalQuestions} 道题目，开始逐页扫描...`);
+
+      // 从第一题开始扫描
+      let currentIndex = 0;
+      let retryCount = 0;
+      const maxRetries = 3;
+
+      while (currentIndex < totalQuestions && retryCount < maxRetries) {
+        // 获取当前页面的题目
+        const questionElement = document.querySelector(selectors.questionContainer);
+        if (questionElement) {
+          const question = this._parseQuestionWithTemplate(questionElement, currentIndex, template);
+          if (question) {
+            question.pageIndex = currentIndex + 1;
+            this.questions.push(question);
+            console.log(`[EnhancedScanner] 第 ${currentIndex + 1} 题扫描成功`);
+          }
+        }
+
+        // 导航到下一题
+        currentIndex++;
+
+        if (currentIndex < totalQuestions) {
+          // 找到下一题按钮并点击
+          const nextBtn = this._findNextButton(navigation);
+          if (nextBtn && !nextBtn.disabled) {
+            nextBtn.click();
+            // 等待页面更新
+            await this._sleep(800);
+          } else {
+            console.warn("[EnhancedScanner] 下一题按钮不可用");
+            retryCount++;
+          }
+        }
+      }
+
+      console.log(`[EnhancedScanner] 分页扫描完成，共 ${this.questions.length} 道题`);
+
+      return {
+        success: this.questions.length > 0,
+        questions: this.questions,
+        count: this.questions.length,
+      };
+    }
+
+    /**
+     * 查找下一题按钮
+     * @private
+     */
+    _findNextButton(navigation) {
+      // 尝试多种方式查找下一题按钮
+      const allButtons = document.querySelectorAll('button');
+
+      for (const btn of allButtons) {
+        const text = btn.textContent?.trim();
+        if (text === '下一题' || text === '下一题 ') {
+          return btn;
+        }
+      }
+
+      // 尝试通过class查找
+      const primaryBtns = document.querySelectorAll('.sjy-button--primary');
+      for (const btn of primaryBtns) {
+        if (btn.textContent?.includes('下一题')) {
+          return btn;
+        }
+      }
+
+      // 尝试通过上一题/下一题文本特征
+      const navBtns = document.querySelectorAll('button');
+      for (const btn of navBtns) {
+        const text = btn.textContent?.trim();
+        if (text && text.length < 10) {
+          // 简短文本的按钮可能是导航按钮
+          if (btn.className.includes('primary') || btn.className.includes('is-plain')) {
+            if (text.includes('题')) {
+              return btn;
+            }
+          }
+        }
+      }
+
+      return null;
+    }
+
+    /**
+     * 等待指定毫秒
+     * @private
+     */
+    _sleep(ms) {
+      return new Promise(resolve => setTimeout(resolve, ms));
     }
 
     /**

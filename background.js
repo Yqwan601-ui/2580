@@ -19,9 +19,16 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true; // Keep the message channel open for async response
   }
-  
+
   if (request.action === 'analyzeHTML') {
     callAI(request.config, request.prompt, 'analyze')
+      .then(response => sendResponse({ success: true, data: response }))
+      .catch(error => sendResponse({ success: false, error: error.message }));
+    return true;
+  }
+
+  if (request.action === 'callExamApi') {
+    callExamApi(request.url, request.options)
       .then(response => sendResponse({ success: true, data: response }))
       .catch(error => sendResponse({ success: false, error: error.message }));
     return true;
@@ -137,6 +144,32 @@ async function callAI(config, prompt, mode = 'answer') {
   }
 
   return data.choices[0].message.content;
+}
+
+// 通用考试API调用
+async function callExamApi(url, options = {}) {
+  const {
+    method = 'GET',
+    headers = { 'Accept': 'application/json' },
+    credentials = 'include'
+  } = options;
+
+  console.log('[AI答题助手] 调用考试API:', url);
+
+  const response = await fetch(url, {
+    method,
+    headers,
+    credentials
+  });
+
+  if (!response.ok) {
+    throw new Error(`API请求失败 (${response.status})`);
+  }
+
+  const data = await response.json();
+  console.log('[AI答题助手] API响应:', data);
+
+  return data;
 }
 
 // 发送统计事件

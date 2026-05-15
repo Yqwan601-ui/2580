@@ -1,0 +1,94 @@
+{
+  "siteId": "qingsuyun_com",
+  "siteName": "轻速云",
+  "urlPatterns": [
+    "https://www.qingsuyun.com/h5/*",
+    "https://*.qingsuyun.com/h5/*"
+  ],
+  "urlRegex": "^https?://(?:www\\.)?qingsuyun\\.com/h5/",
+  "domain": "qingsuyun.com",
+  "version": "1.0.0",
+  "createdAt": "2024-12-11",
+  "lastUpdated": "2024-12-11",
+  "description": "轻速云培训考试平台 - 分页式题目显示",
+  "features": {
+    "pagination": true,
+    "questionsPerPage": 1,
+    "autoNavigate": true,
+    "hasAnswerCard": true
+  },
+  "api": {
+    "useApi": true,
+    "endpoint": "https://ea.qingsuyun.com/h5/api/exam/examing",
+    "method": "GET",
+    "params": {
+      "answerId": "{url.answerId}",
+      "pTime": "{timestamp}"
+    },
+    "responseMapping": {
+      "codePath": "code",
+      "successCode": ["200", 200],
+      "dataPath": "body",
+      "questionsPath": "examItems",
+      "questionIdField": "questionId",
+      "questionContentField": "questionContent",
+      "questionTypeField": "questionType",
+      "optionsPath": "jsonData.single.options",
+      "optionsContentField": "optionsContent",
+      "multipleOptionsPath": "jsonData.multiple.options"
+    },
+    "questionTypeMapping": {
+      "1": "single",
+      "2": "multiple",
+      "3": "single",
+      "4": "multiple",
+      "5": "fill",
+      "6": "fill"
+    }
+  },
+  "selectors": {
+    "questionContainer": ".question-content.exam_process_question_matter",
+    "questionTypes": {
+      "single": {
+        "container": ".question-content.exam_process_question_matter",
+        "title": ".latex-content .display-latex",
+        "titleAlt": ".latex-content",
+        "optionsContainer": ".question-content",
+        "optionItem": ".el-radio.options-box",
+        "optionInput": "input.el-radio__original",
+        "optionLabel": ".el-radio__label",
+        "optionLabelPattern": "^([A-D])\\s+(.+)$"
+      },
+      "multiple": {
+        "container": ".question-content.exam_process_question_matter",
+        "title": ".latex-content .display-latex",
+        "titleAlt": ".latex-content",
+        "optionsContainer": ".question-content",
+        "optionItem": ".el-checkbox.options-box",
+        "optionInput": "input.el-checkbox__original",
+        "optionLabel": ".el-checkbox__label",
+        "optionLabelPattern": "^([A-D])\\s+(.+)$"
+      },
+      "fill": {
+        "container": ".question-content.exam_process_question_matter",
+        "title": ".latex-content .display-latex",
+        "titleAlt": ".latex-content",
+        "inputs": "input[type='text'], textarea"
+      }
+    },
+    "navigation": {
+      "prevButtonText": "上一题",
+      "nextButtonText": "下一题",
+      "answerCard": ".datika-item",
+      "answerCardItem": ".question-card",
+      "answerCardSelected": ".question-card.selected"
+    },
+    "progress": {
+      "container": ".datika-progress",
+      "pattern": "进度(\\d+)/(\\d+)",
+      "currentIndex": 1,
+      "totalIndex": 2
+    }
+  },
+  "notes": "轻速云平台特点：1) 分页显示题目，每次只显示一题；2) 有答题卡可快速跳转；3) 有上一题/下一题按钮；4) 使用Element UI组件库；5) 支持API直接获取全部题目"
+}
