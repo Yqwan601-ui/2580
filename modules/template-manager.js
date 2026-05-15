@@ -49,6 +49,14 @@
           console.log("[TemplateManager] 内置模板加载成功: 腾讯问卷");
         }
 
+        // 加载轻速云模板
+        const qingsuyunTemplate = await this._fetchTemplate('/templates/qingsuyun.json');
+        if (qingsuyunTemplate) {
+          this.builtInTemplates.push(qingsuyunTemplate);
+          window.siteMatcher.registerTemplate(qingsuyunTemplate);
+          console.log("[TemplateManager] 内置模板加载成功: 轻速云");
+        }
+
         // TODO: 加载更多内置模板
         // const examTemplate = await this._fetchTemplate('/templates/exam.json');
       } catch (error) {
